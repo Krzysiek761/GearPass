@@ -1,0 +1,62 @@
+name: Blok 11 - zrzuty do sprawozdania
+on:
+  push:
+    branches: [blok11-dowody]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gearpass-test-report
+          run-id: 46185826386
+          github-token: ${{ github.token }}
+          path: evidence
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Capture public GitHub Actions and catalog evidence
+        run: |
+          pip -q install playwright==1.58.0 pillow
+          python -m playwright install chromium
+          python - <<'PY'
+          import base64, hashlib, io
+          from pathlib import Path
+          from PIL import Image
+          from playwright.sync_api import sync_playwright
+          root=Path("evidence")
+          url="https://github.com/Krzysiek761/GearPass/actions/runs/46185826386"
+          def output(label, data):
+              print("FILE",label,len(data),hashlib.sha256(data).hexdigest())
+              raw=base64.b64encode(data).decode()
+              for i in range(0,len(raw),900): print(label+"|"+raw[i:i+900])
+          output("catalog",(root/"catalog-success.png").read_bytes())
+          print((root/"results.xml").read_text()[:1700])
+          with sync_playwright() as p:
+              browser=p.chromium.launch()
+              page=browser.new_page(viewport={"width":1280,"height":900},device_scale_factor=1)
+              for tag,uri,needle in [
+                  ("steps",url+"/job/141105710586","REST API contract and browser journey"),
+                  ("artifacts",url,"gearpass-test-report")]:
+                  page.goto(uri,wait_until="domcontentloaded",timeout=45000)
+                  try:
+                      target=page.get_by_text(needle,exact=False).last
+                      target.wait_for(timeout=15000)
+                      target.scroll_into_view_if_needed()
+                      box=target.bounding_box()
+                      snap=Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+                      if tag=="steps":
+                          rect=(max(0,int(box["x"])-86),max(0,int(box["y"])-112),min(1280,int(box["x"])+655),min(900,int(box["y"])+138))
+                      else:
+                          rect=(max(0,int(box["x"])-38),max(0,int(box["y"])-180),min(1280,int(box["x"])+790),min(900,int(box["y"])+95))
+                      crop=snap.crop(rect)
+                      out=io.BytesIO();crop.save(out,format="PNG",optimize=True)
+                      output(tag,out.getvalue())
+                  except Exception as e:
+                      print(tag,repr(e),page.title(),page.locator("body").inner_text()[-1000:])
+              browser.close()
+          PY
