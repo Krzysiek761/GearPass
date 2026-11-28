@@ -29,3 +29,18 @@ class EquipmentTests(unittest.TestCase):
             json={"name": "A", "category": "Foto"},
         )
         self.assertEqual(response.status_code, 422)
+
+    def test_reject_blank_or_oversize_fields(self):
+        for field, value in (("name", "  "), ("name", "X" * 121), ("category", ""),
+                             ("category", " " * 8), ("category", "K" * 81),
+                             ("status", ""), ("status", "X" * 81)):
+            with self.subTest(field=field, length=len(value)):
+                item = {"name": "Kamera", "category": "Foto", field: value}
+                self.assertEqual(self.client.post("/api/equipment", json=item).status_code, 422)
+
+    def test_accept_boundaries_and_punctuation(self):
+        name = "Łódź & statyw / #1".ljust(120, "A")
+        category = "Ż" * 80
+        response = self.client.post("/api/equipment", json={"name": name, "category": category})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["data"]["name"], name)
