@@ -1,6 +1,9 @@
 name: GearPass CI
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches-ignore: [blok11-dowody]
 
 permissions:
   contents: read

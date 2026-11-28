@@ -10,10 +10,14 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
+      - name: Wait for the verified PR run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 46186300187 --repo ${{ github.repository }} --interval 8 --exit-status
       - uses: actions/download-artifact@v4
         with:
           name: gearpass-test-report
-          run-id: 46185826386
+          run-id: 46186300187
           github-token: ${{ github.token }}
           path: evidence
       - uses: actions/setup-python@v5
@@ -29,7 +33,7 @@ jobs:
           from PIL import Image
           from playwright.sync_api import sync_playwright
           root=Path("evidence")
-          url="https://github.com/Krzysiek761/GearPass/actions/runs/46185826386"
+          url="https://github.com/Krzysiek761/GearPass/actions/runs/46186300187"
           def output(label, data):
               print("FILE",label,len(data),hashlib.sha256(data).hexdigest())
               raw=base64.b64encode(data).decode()
@@ -40,7 +44,7 @@ jobs:
               browser=p.chromium.launch()
               page=browser.new_page(viewport={"width":1280,"height":900},device_scale_factor=1)
               for tag,uri,needle in [
-                  ("steps",url+"/job/141105710586","REST API contract and browser journey"),
+                  ("steps",url+"/job/141107141624","REST API contract and browser journey"),
                   ("artifacts",url,"gearpass-test-report")]:
                   page.goto(uri,wait_until="domcontentloaded",timeout=45000)
                   try:
@@ -58,5 +62,17 @@ jobs:
                       output(tag,out.getvalue())
                   except Exception as e:
                       print(tag,repr(e),page.title(),page.locator("body").inner_text()[-1000:])
+              page.goto(url,wait_until="domcontentloaded")
+              link=page.locator('a[href*="/job/141107141624"]').first
+              try:
+                  link.wait_for(timeout=5000)
+                  link.scroll_into_view_if_needed()
+                  xy=link.bounding_box()
+                  snap=Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+                  rect=(max(0,int(xy["x"])-30),max(0,int(xy["y"])-6),min(1280,int(xy["x"]+xy["width"])+50),min(900,int(xy["y"]+xy["height"])+8))
+                  out=io.BytesIO();snap.crop(rect).save(out,format="PNG")
+                  output("summary",out.getvalue())
+              except Exception as e:
+                  print("summary",repr(e))
               browser.close()
           PY
