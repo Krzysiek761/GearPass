@@ -1,0 +1,31 @@
+name: Blok 12 - przegląd tablicy
+on:
+  push:
+    branches: [blok12-dowody]
+permissions:
+  contents: read
+  issues: read
+jobs:
+  board:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Identify linked Projects
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api graphql -f query='{repository(owner:"Krzysiek761",name:"GearPass"){projectsV2(first:20){nodes{title url}} issue(number:5){projectItems(first:10){nodes{project{title url}}}}}}' || true
+      - name: Inspect public project links
+        run: |
+          pip -q install playwright==1.58.0
+          python -m playwright install chromium
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright
+          with sync_playwright() as p:
+              b=p.chromium.launch()
+              page=b.new_page()
+              for url in ["https://github.com/Krzysiek761/GearPass/projects","https://github.com/Krzysiek761?tab=projects","https://github.com/Krzysiek761/GearPass/issues/5"]:
+                  page.goto(url,wait_until="domcontentloaded")
+                  page.wait_for_timeout(800)
+                  print("DISCOVERY",page.url,[(a.inner_text(),a.get_attribute("href")) for a in page.locator('a[href*="/projects/"]').all() if a.inner_text().strip()][:30],page.locator("main").inner_text()[-800:])
+              b.close()
+          PY
