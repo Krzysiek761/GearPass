@@ -54,6 +54,25 @@ Caddy pobiera i odnawia certyfikat publicznej domeny. Połączenie HTTP przekier
 | GET | `/api/equipment` | Pobranie pełnej listy zasobów |
 | POST | `/api/equipment` | Utworzenie nowego zasobu z walidacją |
 
+## Monitoring i FinOps (blok 10)
+
+Konfiguracja monitoringu i kontroli kosztów została przygotowana w `config/azure/monitoring` i zweryfikowana w grupie zasobów `rg-gearpass` w usłudze Microsoft Azure.
+
+### Budżet i alerty kosztowe (FinOps)
+* **Budżet:** `gearpass-monthly` ustawiony na kwotę **10 EUR miesięcznie** dla grupy zasobów `rg-gearpass` (cykl odnawiany co miesiąc)[cite: 23].
+* **Alerty:** Skonfigurowane progi powiadomień e-mail przy **50% (5 EUR)**, **80% (8 EUR)** oraz **100% (10 EUR)** kosztów rzeczywistych, wysyłane do członków zespołu projektowego[cite: 23].
+* **Kontrola kredytów:** Bieżące zużycie środków jest monitorowane na bieżąco, aby bezpiecznie zarządzać pulą kredytów aż do finału projektu[cite: 23].
+
+### Endpoint `/health` i sonda gotowości
+* **Działanie endpointu:** `GET /health` weryfikuje połączenie z bazą PostgreSQL (m.in. zapytaniem `SELECT 1`)[cite: 23].
+* **Kody i statusy odpowiedzi:** Poprawna komunikacja z bazą zwraca kod **HTTP 200** oraz status `UP` (np. `{"status":"UP","database":"UP"}`), natomiast problem z bazą lub konfiguracją zwraca **HTTP 503** i status `DOWN`[cite: 23].
+* **Sonda:** Na maszynie warstwy Web (`vm-gearpass-web`) ruch do `/health` przekazywany jest przez Caddy do API, a cykliczna sonda (np. `systemd`) sprawdza gotowość usługi co minutę[cite: 23].
+
+### Logi i monitoring (Log Analytics & Azure Workbook)
+* **Zbieranie logów:** Logi aplikacji FastAPI, logi bazy PostgreSQL oraz próbki zasobów są przekazywane do **Azure Log Analytics** (z retencją 30 dni i limitem ingesji 0,05 GB/dobę)[cite: 23].
+* **Format logów API:** FastAPI emituje wpisy JSON zawierające m.in. czas obsługi, kod HTTP oraz wzorzec ścieżki (z pominięciem wrażliwych nagłówków, parametrów zapytania i treści żądania)[cite: 23].
+* **Dashboard (Azure Workbook):** Skorowidz (np. *GearPass – CPU, RAM i API*) prezentuje zużycie CPU oraz pamięci RAM dla maszyn wirtualnych (`Web`, `App`, `Data`), czasy odpowiedzi API, klasy kodów HTTP oraz podgląd logów z FastAPI i PostgreSQL[cite: 23].
+
 ## Instrukcja Uruchomienia Lokalnego
 **Backend:** `cd backend` -> `uvicorn main:app --reload`
 **Frontend:** `cd frontend` -> `npm install` -> `npm run dev`
