@@ -117,6 +117,7 @@ jobs:
         with:
           name: gearpass-test-report
           path: reports/
+          overwrite: true
           retention-days: 14
       - name: Save failure screenshots and videos
         if: failure()
@@ -124,6 +125,7 @@ jobs:
         with:
           name: gearpass-browser-failure
           path: test-results/
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 14
 
@@ -201,6 +203,8 @@ jobs:
           source "$RUNNER_TEMP/gearpass-e2e/bin/activate"
           pip install -r tests/integration/requirements.txt
           python -m playwright install --with-deps chromium
+          curl --fail --silent --show-error --max-time 60 --retry 3 --retry-all-errors \
+            "$LIVE_APP_URL/api/health" > /dev/null
           python -m pytest -v tests/integration/test_api.py \
             tests/integration/test_ui.py::test_public_catalog --browser chromium \
             --screenshot only-on-failure --video retain-on-failure \
@@ -211,6 +215,7 @@ jobs:
         with:
           name: gearpass-post-deploy
           path: reports/
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 14
       - name: Save post-deploy browser diagnostics
@@ -219,5 +224,6 @@ jobs:
         with:
           name: gearpass-post-deploy-failure
           path: test-results/
+          overwrite: true
           if-no-files-found: ignore
           retention-days: 14
