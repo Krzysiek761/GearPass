@@ -69,3 +69,22 @@ Konfigurację przygotowano w [config/azure/monitoring](config/azure/monitoring/R
 - W Azure Workbook „GearPass - CPU, RAM i API” zweryfikowano wykresy CPU i RAM dla trzech VM oraz wykresy czasu obsługi i kodów HTTP. Tabela pokazuje logi FastAPI i PostgreSQL. Próbki są zbierane co minutę. Najkrótszy interwał automatycznego odświeżania widoku w portalu to 5 minut.
 
 Szczegółowa kolejność wdrożenia, warunki sieciowe i testy znajdują się w instrukcji konfiguracji.
+
+## Testy integracyjne i E2E (blok 11)
+
+Z katalogu głównego repozytorium, w środowisku Python 3.12, ustaw `LIVE_APP_URL` na adres aplikacji z frontendem i API. Dla wersji z PostgreSQL wprowadź klucz zapisu w terminalu. Testy tworzą zasoby o losowych nazwach i usuwają własne wpisy.
+
+```bash
+export LIVE_APP_URL=http://127.0.0.1:8000
+read -rs -p 'Klucz zapisu: ' GEARPASS_WRITE_KEY; echo
+export GEARPASS_WRITE_KEY
+python -m unittest discover -s tests/integration -p test_api.py -v
+python -m pip install -r tests/integration/requirements.txt
+python -m playwright install chromium
+python -m pytest -v tests/integration/test_ui.py --browser chromium \
+  --screenshot only-on-failure --video retain-on-failure --junitxml=reports/results.xml
+```
+
+W GitHub Actions krok **REST API contract and browser journey** uruchamia testy na spakowanej aplikacji z osobną bazą PostgreSQL. Zielony wynik potwierdza m.in. zapis sprzętu z formularza i obecność wpisu po odświeżeniu. Artefakt `gearpass-test-report` zawiera wyniki JUnit i zrzut katalogu; po błędzie przeglądarki `gearpass-browser-failure` zawiera PNG i wideo WebM.
+
+Na PR testowana jest aktualnie opublikowana wersja demo. Po wdrożeniu na `main` ten sam krok **Run headless tests against the deployed App Service** sprawdza publiczny katalog i API. Demo F1 udostępnia katalog bez formularza zapisu do PostgreSQL. Aby powtórzyć jego testy lokalnie, ustaw `LIVE_APP_URL` na URL demo i uruchom `python -m pytest -v tests/integration/test_api.py tests/integration/test_ui.py::test_public_catalog`. Wynik tego kroku trafia do `gearpass-post-deploy`.

@@ -61,9 +61,77 @@ jobs:
           path: gearpass-release.zip
           if-no-files-found: error
 
+  integration:
+    name: API and Playwright on packaged GearPass
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: gearpass_test
+          POSTGRES_USER: gearpass
+          POSTGRES_PASSWORD: ci-only
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U gearpass -d gearpass_test" --health-interval 3s --health-timeout 3s --health-retries 15
+    env:
+      LIVE_APP_URL: http://127.0.0.1:8000
+      GEARPASS_DB_DSN: dbname=gearpass_test user=gearpass password=ci-only host=127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: gearpass-release
+      - name: Start release with a fresh PostgreSQL catalog
+        run: |
+          psql "$GEARPASS_DB_DSN" -v ON_ERROR_STOP=1 -f tests/integration/schema.sql
+          export GEARPASS_WRITE_KEY="$(openssl rand -hex 24)"
+          echo "::add-mask::$GEARPASS_WRITE_KEY"
+          echo "GEARPASS_WRITE_KEY=$GEARPASS_WRITE_KEY" >> "$GITHUB_ENV"
+          unzip -q gearpass-release.zip -d release
+          bash release/startup.sh > "$RUNNER_TEMP/gearpass.log" 2>&1 &
+          for i in {1..30}; do
+            if curl -fsS "$LIVE_APP_URL/health"; then exit 0; fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/gearpass.log"
+          exit 1
+      - name: Install headless Chromium and test dependencies
+        run: |
+          pip install -r tests/integration/requirements.txt
+          python -m playwright install --with-deps chromium
+      - name: REST API contract and browser journey
+        run: |
+          python -m pytest -v tests/integration --browser chromium \
+            --screenshot only-on-failure --video retain-on-failure \
+            --junitxml=reports/results.xml
+      - name: Save test report and successful catalog screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gearpass-test-report
+          path: reports/
+          overwrite: true
+          retention-days: 14
+      - name: Save failure screenshots and videos
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gearpass-browser-failure
+          path: test-results/
+          overwrite: true
+          if-no-files-found: ignore
+          retention-days: 14
+
   azure:
     name: Deploy web and API to Azure App Service
-    needs: package
+    needs: integration
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -113,3 +181,49 @@ jobs:
           python config/azure/verify_http.py "$public_url" "$GITHUB_SHA" --attempts 36
           printf 'GearPass: %s\n\nVerified frontend and backend commit: `%s`\n' \
             "$public_url" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  public-tests:
+    name: Test the public Azure demo
+    needs: [integration, azure]
+    if: ${{ !cancelled() && needs.integration.result == 'success' && (needs.azure.result == 'success' || github.event_name == 'pull_request') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run headless tests against the deployed App Service
+        env:
+          LIVE_APP_URL: https://gearpass-blok08-bcetfjepebbef8hq.swedencentral-01.azurewebsites.net
+        run: |
+          python -m venv "$RUNNER_TEMP/gearpass-e2e"
+          source "$RUNNER_TEMP/gearpass-e2e/bin/activate"
+          pip install -r tests/integration/requirements.txt
+          python -m playwright install --with-deps chromium
+          curl --fail --silent --show-error --max-time 60 --retry 3 --retry-all-errors \
+            "$LIVE_APP_URL/api/health" > /dev/null
+          python -m pytest -v tests/integration/test_api.py \
+            tests/integration/test_ui.py::test_public_catalog --browser chromium \
+            --screenshot only-on-failure --video retain-on-failure \
+            --junitxml=reports/post-deploy.xml
+      - name: Save post-deploy test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gearpass-post-deploy
+          path: reports/
+          overwrite: true
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Save post-deploy browser diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gearpass-post-deploy-failure
+          path: test-results/
+          overwrite: true
+          if-no-files-found: ignore
+          retention-days: 14
