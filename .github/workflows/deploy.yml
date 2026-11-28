@@ -64,7 +64,7 @@ jobs:
   integration:
     name: API and Playwright on packaged GearPass
     needs: package
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     services:
       postgres:
@@ -74,7 +74,7 @@ jobs:
           POSTGRES_USER: gearpass
           POSTGRES_PASSWORD: ci-only
         ports: ['5432:5432']
-        options: --health-cmd pg_isready --health-interval 3s --health-timeout 3s --health-retries 15
+        options: --health-cmd "pg_isready -U gearpass -d gearpass_test" --health-interval 3s --health-timeout 3s --health-retries 15
     env:
       LIVE_APP_URL: http://127.0.0.1:8000
       GEARPASS_DB_DSN: dbname=gearpass_test user=gearpass password=ci-only host=127.0.0.1
@@ -180,6 +180,19 @@ jobs:
           printf 'GearPass: %s\n\nVerified frontend and backend commit: `%s`\n' \
             "$public_url" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
 
+  public-tests:
+    name: Test the public Azure demo
+    needs: [integration, azure]
+    if: ${{ !cancelled() && needs.integration.result == 'success' && (needs.azure.result == 'success' || github.event_name == 'pull_request') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Run headless tests against the deployed App Service
         env:
           LIVE_APP_URL: https://gearpass-blok08-bcetfjepebbef8hq.swedencentral-01.azurewebsites.net
