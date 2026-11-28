@@ -1,31 +1,76 @@
-name: Blok 12 - przegląd tablicy
+name: Blok 12 - wydanie kandydata
 on:
   push:
     branches: [blok12-dowody]
-permissions:
-  contents: read
-  issues: read
+permissions: {}
 jobs:
-  board:
+  release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SHA: f6f6059fe34356b2e27573bb28189ea528aca1ca
+      VERIFIED_RUN: '46187799865'
+      TAG: v1.0.0-rc1
     steps:
-      - name: Identify linked Projects
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - uses: actions/checkout@v4
+        with:
+          ref: f6f6059fe34356b2e27573bb28189ea528aca1ca
+          fetch-depth: 1
+      - name: Publish the verified release candidate
         run: |
-          gh api graphql -f query='{repository(owner:"Krzysiek761",name:"GearPass"){projectsV2(first:20){nodes{title url}} issue(number:5){projectItems(first:10){nodes{project{title url}}}}}}' || true
-      - name: Inspect public project links
+          set -euo pipefail
+          gh run watch "$VERIFIED_RUN" --repo "$GITHUB_REPOSITORY" --interval 10 --exit-status
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq '.conclusion')" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" --jq '.head_sha')" = "$RELEASE_SHA"
+          test "$(git ls-remote origin refs/heads/release/v1.0.0 | cut -f1)" = "$RELEASE_SHA"
+          if git ls-remote --exit-code origin "refs/tags/$TAG"; then
+            git fetch origin "refs/tags/$TAG:refs/tags/$TAG"
+            test "$(git rev-parse "$TAG^{commit}")" = "$RELEASE_SHA"
+          else
+            git -c user.name=github-actions\[bot\] -c user.email=41898282+github-actions\[bot\]@users.noreply.github.com tag -a "$TAG" -m "GearPass 1.0.0 RC1 po zamrożeniu kodu i testach regresji" "$RELEASE_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ### Poprawki
+          - Formularz i API odrzucają puste i zbyt długie wartości. Poprawne polskie litery i znaki specjalne są zachowywane (#17).
+          - Katalog rozróżnia awarię bazy, utratę sieci i ładowanie. Po odzyskaniu połączenia pobiera dane ponownie (#18).
+          - Podczas zapisu formularz blokuje kolejne kliknięcie. Testy regresji obejmują także HTTP 500 i 503.
+
+          ### Znane ograniczenia
+          Publiczne demo App Service prezentuje przykładowy katalog. Zapis do PostgreSQL wymaga klucza. Wydanie RC nie wykonuje automatycznego wdrożenia na maszyny w VNet.
+
+          [Środowisko GearPass w Azure](https://gearpass-projekt-sc.swedencentral.cloudapp.azure.com/) · [Poprawki i testy w PR #19](https://github.com/Krzysiek761/GearPass/pull/19)
+          NOTES
+            gh release create "$TAG" --verify-tag --prerelease --title "GearPass v1.0.0-rc1" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+  evidence:
+    needs: release
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/report-blok12.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: gearpass-test-report
+          run-id: 46187799865
+          github-token: ${{ github.token }}
+          path: evidence
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Capture public release evidence
         run: |
-          pip -q install playwright==1.58.0
+          pip -q install playwright==1.58.0 pillow
           python -m playwright install chromium
-          python - <<'PY'
-          from playwright.sync_api import sync_playwright
-          with sync_playwright() as p:
-              b=p.chromium.launch()
-              page=b.new_page()
-              for url in ["https://github.com/Krzysiek761/GearPass/projects","https://github.com/Krzysiek761?tab=projects","https://github.com/Krzysiek761/GearPass/issues/5"]:
-                  page.goto(url,wait_until="domcontentloaded")
-                  page.wait_for_timeout(800)
-                  print("DISCOVERY",page.url,[(a.inner_text(),a.get_attribute("href")) for a in page.locator('a[href*="/projects/"]').all() if a.inner_text().strip()][:30],page.locator("main").inner_text()[-800:])
-              b.close()
-          PY
+          python .github/report-blok12.py
