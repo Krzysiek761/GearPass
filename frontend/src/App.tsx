@@ -81,6 +81,7 @@ function App() {
   return (
     <div style={{ padding: '20px', fontFamily: 'sans-serif' }}>
       <h1>Katalog Sprzętu - GearPass</h1>
+      <p><small>Wersja demonstracyjna v1.0.0-LIVE-DEMO</small></p>
       <table border={1} cellPadding={10} style={{ borderCollapse: 'collapse', width: '100%', textAlign: 'left' }}>
         <thead>
           <tr style={{ backgroundColor: '#f0f0f0', color: '#242424' }}>
