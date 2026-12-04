@@ -68,11 +68,16 @@ with sync_playwright() as w:
     if not res or not 200<=res.status<400: raise ValueError('GitHub main HTTP '+str(res.status if res else 'none'))
     page.locator('article h1').first.wait_for(timeout=45000)
     h1=page.locator('article h1').first
-    crop(page,h1,'intro','README na stronie repozytorium',base,'section',220)
+    team_start=title(page,'zesp[oó]ł|autorzy|role')
+    intro_height=round(bounds(team_start)['y']-bounds(h1)['y']-5)
+    crop(page,h1,'intro','README na stronie repozytorium',base,'section',intro_height)
     team=title(page,'zesp[oó]ł|autorzy|role')
     if team.count():
         teamtable=team.locator('xpath=following::table[1]')
-        if teamtable.count(): crop(page,teamtable,'team','Tabela ról w projekcie',base,'element')
+        if teamtable.count():
+            end_team=title(page,'architektur')
+            h=round(bounds(end_team)['y']-bounds(team)['y']-5)
+            crop(page,team,'team','Role i stos technologiczny w README',base,'section',h)
         else: crop(page,team,'team','Role w projekcie',base,'section',260)
     else:
         t=page.locator('article table').filter(has_text='Wojtkowiak').first
@@ -112,19 +117,32 @@ with sync_playwright() as w:
     apitable=page.locator('article table').filter(has_text='/api/equipment').first
     crop(page,apitable,'apitable','Tabela metod, parametrów i odpowiedzi API',base,'element')
     quick=title(page,'quick.start|szybki start|uruchomienie lokalne|start lokalny')
-    crop(page,quick,'quick','Polecenia startu lokalnego w README',base,'section',550)
+    end_quick=title(page,'konfiguracja zapisu')
+    h=round(bounds(end_quick)['y']-bounds(quick)['y']-7)
+    crop(page,quick,'quick','Polecenia startu i publiczne adresy w README',base,'section',h)
     progress('Captured E3 / E4')
     envfile='.env.example' if Path('revision/.env.example').exists() else 'backend/.env.example'
     if envfile.startswith('backend/'): page.goto(base+'/backend',wait_until='domcontentloaded')
     else: page.goto(base,wait_until='domcontentloaded')
-    elem=page.get_by_role('link',name='.env.example',exact=True).first
-    elem.wait_for(timeout=20000)
-    table=elem.locator('xpath=ancestor::table[1]')
-    if table.count() and bounds(table)['h']<1050:
-        crop(page,table,'tree','Struktura plików z wersjonowanym szablonem .env.example',base if '/' not in envfile else base+'/backend','element')
-    else:
-        par=elem.locator('xpath=ancestor::tr[1]'); node=par if par.count() else elem.locator('xpath=../..')
-        crop(page,node,'tree','Wpis .env.example w drzewie plików GitHuba',base,'element')
+    # Limit the lookup to the real code-directory table; README can contain a
+    # second same-name link. Element capture preserves all rows at their real positions.
+    actual=page.locator('table').filter(has=page.locator('tr a[href$="/.env.example"]')).filter(has_text='README.md')
+    table=None
+    for i in range(actual.count()):
+        t=actual.nth(i); txt=t.inner_text(timeout=12000)
+        if '.env.example' in txt and '.gitignore' in txt and 'README.md' in txt and 'Krzysztof Wojtkowiak (94750)' not in txt and t.is_visible():
+            table=t; break
+    if table is None:
+        candidates=page.locator('tr').filter(has=page.locator('a[href$="/.env.example"]'))
+        row=next((x for x in candidates.all() if x.is_visible() and '.env.example' in x.inner_text()),None)
+        if row is None:
+            raise RuntimeError('No verified directory row. Link diagnostics: '+str(page.locator('a[href$="/.env.example"]').evaluate_all("aa=>aa.map(a=>[a.outerHTML.slice(0,200),a.parentElement.parentElement.outerHTML.slice(0,280)])")))
+        table=row.locator('xpath=..')
+    names=table.inner_text()
+    assert '.env.example' in names and '.gitignore' in names and 'README.md' in names
+    progress('Directory table verified: '+str(names.splitlines()[:35]))
+    img=Image.open(io.BytesIO(table.screenshot(animations="disabled")))
+    register(img,'tree','Struktura plików z wersjonowanym szablonem .env.example',base if '/' not in envfile else base+'/backend')
     fileurl=relsource('env',envfile); page.goto(fileurl,wait_until='domcontentloaded')
     code=page.locator('[data-testid="read-only-cursor-text-area"],[data-testid="code-cell"],.react-code-lines,textarea').first
     if code.count() and code.is_visible() and 45<bounds(code)['h']<1250:
@@ -145,6 +163,7 @@ with sync_playwright() as w:
             page.goto(host,wait_until='domcontentloaded',timeout=40000)
             page.wait_for_timeout(900)
             if not re.search('gearpass|katalog|sprzęt|wypożycz',page.locator('body').inner_text(timeout=5000),re.I):continue
+            metadata['checks'][name+'/']['gearpass']=True
             screenshot=Image.open(io.BytesIO(page.screenshot()))
             register(screenshot.crop((0,0,screenshot.width,round(680*screenshot.width/1440))),'live',('Publiczna aplikacja na maszynach Azure' if name=='vm' else 'Publiczna demonstracja App Service F1'),host+'/')
         except Exception: pass

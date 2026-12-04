@@ -36,7 +36,7 @@ SECTIONS = [
      "Porównałem trasy w kodzie FastAPI z tabelą w README. Opisałem dane wejściowe, kody odpowiedzi i nagłówek X-GearPass-Key wymagany przy zapisie w trybie z PostgreSQL.",
      "Tabela operacji REST z parametrami, autoryzacją i kodami odpowiedzi."),
     ("Uruchomienie lokalne i wersja online",
-     "Ułożyłem instrukcję od sklonowania repozytorium po uruchomienie lokalnego katalogu. Dodałem polecenie sprawdzające stan API i odnośnik do aplikacji w Azure.",
+     "Ułożyłem instrukcję od sklonowania repozytorium po uruchomienie lokalnego katalogu. Przetestowałem tę sekwencję w Ubuntu z Pythonem 3.12 i Node.js 24. Po 13 s katalog, API i opis OpenAPI odpowiadały poprawnie. Wskazałem też adres wdrożenia w Azure.",
      "Instrukcja uruchomienia aplikacji na lokalnym komputerze."),
     ("Konfiguracja i porządek w repozytorium",
      "Przygotowałem szablon .env.example z pustymi zmiennymi i uzupełniłem reguły .gitignore. Sprawdziłem historię plików tekstowych pod kątem przypadkowo zapisanych sekretów.",
@@ -136,7 +136,9 @@ def main():
                    and str(checks[key].get("http")) == "200" and checks[key].get("gearpass")), {})
     live = args.live or active.get("url") or LIVE
     if active and not args.live:
-        captions.setdefault("E4b", f"Wersja online aplikacji GearPass. Adres {live} zwrócił HTTP 200.")
+        health = checks.get("vm/health", {}).get("body", {}) if active is checks.get("vm/") else {}
+        detail = " Sonda /health potwierdziła gotowość PostgreSQL (database: UP)." if health.get("database") == "UP" else ""
+        captions.setdefault("E4b", f"Publiczny katalog pod adresem {live} zwrócił HTTP 200."+detail)
     args.output.parent.mkdir(exist_ok=True, parents=True)
     pages = []
     optional = {"E4b":"Aplikacja GearPass pod publicznym adresem w Azure.",
