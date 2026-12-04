@@ -1,0 +1,48 @@
+name: Blok 14 • pełne kadry Azure i CI
+on:
+  push:
+    branches: [blok13-dowody]
+    paths: ['.github/workflows/blok14-pelne-kadry.yml','.github/blok14/exhibits.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  exhibits:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare real Chromium with address bar
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -yqq install xdotool xvfb >/dev/null
+          python -m pip install -q playwright==1.58.0 Pillow
+          python -m playwright install chromium >/dev/null
+      - name: Capture the deployed application and its CI proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: xvfb-run -a -s '-screen 0 1280x800x24' python -u .github/blok14/exhibits.py current
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blok14-kadry-Azure-i-CI
+          path: proof/
+          retention-days: 30
+          if-no-files-found: error
+      - name: Transfer the checked screenshots for the individual report
+        run: |
+          python - <<'PY'
+          import base64,hashlib,time
+          from pathlib import Path
+          for p in sorted(Path('proof').glob('*.png')):
+              raw=p.read_bytes()
+              print('PROOF',p.stem,len(raw),hashlib.sha256(raw).hexdigest(),p.with_suffix('.url').read_text())
+              b=base64.b64encode(raw).decode('ascii')
+              for i in range(0,len(b),1600):
+                  print('B14-'+p.stem+'|'+b[i:i+1600],flush=True)
+                  time.sleep(0.005)
+          PY
