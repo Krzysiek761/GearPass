@@ -1,0 +1,65 @@
+name: Blok 13 • sprawozdanie PDF
+on:
+  push:
+    branches: [blok13-dowody]
+    paths:
+      - '.github/blok13/docs_sha'
+permissions:
+  contents: read
+jobs:
+  report:
+    name: Zrzuty, kontrola i PDF
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read revision
+        id: revision
+        run: |
+          sha=$(cat .github/blok13/docs_sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.revision.outputs.sha }}
+          path: revision
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install report dependencies
+        run: |
+          python -m pip install -q playwright==1.56.0 Pillow reportlab pypdf pypdfium2
+          python -m playwright install --with-deps chromium >/dev/null
+          npm install --no-audit --no-fund --ignore-scripts --no-save mermaid@11.12.0 >/dev/null
+      - name: Capture actual GitHub and Azure views
+        env:
+          DOCS_SHA: ${{ steps.revision.outputs.sha }}
+        run: python -u .github/blok13/capture.py
+      - name: Build and verify the Moodle submission
+        env:
+          DOCS_SHA: ${{ steps.revision.outputs.sha }}
+        run: |
+          python .github/blok13/make_report.py --evidence proof --sha "$DOCS_SHA" --output artifacts/Blok13_Krzysztof_Wojtkowiak_94750.pdf
+          python .github/blok13/validate.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Blok13_Krzysztof_Wojtkowiak_94750
+          path: artifacts/Blok13_Krzysztof_Wojtkowiak_94750.pdf
+          retention-days: 90
+          if-no-files-found: error
+      - name: Transfer the verified PDF for individual delivery
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import base64, hashlib
+          raw=next(Path('artifacts').glob('*.pdf')).read_bytes()
+          print('DELIVERY_BYTES',len(raw),'SHA256',hashlib.sha256(raw).hexdigest())
+          encoded=base64.b64encode(raw).decode('ascii')
+          for i in range(0,len(encoded),8000): print('BLOK13PDF|'+encoded[i:i+8000])
+          PY
