@@ -1,0 +1,48 @@
+name: Quick Start
+on:
+  pull_request:
+    paths:
+      - 'README.md'
+      - '.env.example'
+      - 'scripts/start-local.sh'
+      - 'backend/**'
+      - 'frontend/**'
+      - '.github/workflows/quick-start.yml'
+permissions:
+  contents: read
+jobs:
+  local:
+    name: Start catalog from a clean checkout
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run the documented Quick Start and verify the catalog
+        run: |
+          cp .env.example .env
+          bash scripts/start-local.sh > "$RUNNER_TEMP/quickstart.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for second in {1..300}; do
+            if curl -fsS http://127.0.0.1:8000/api/health -o "$RUNNER_TEMP/health.json" 2>/dev/null; then
+              break
+            fi
+            if ! kill -0 "$server" 2>/dev/null; then
+              cat "$RUNNER_TEMP/quickstart.log"
+              exit 1
+            fi
+            sleep 1
+          done
+          jq -e '.status == "ok" and .commit == "local"' "$RUNNER_TEMP/health.json"
+          curl -fsS http://127.0.0.1:8000/ | grep -q 'id="root"'
+          curl -fsS http://127.0.0.1:8000/api/equipment | jq -e 'length > 0 and .[0].name != null'
+          curl -fsS http://127.0.0.1:8000/openapi.json | jq -e '.paths["/api/equipment"].get != null'
+          echo "Catalog, health and OpenAPI available after ${SECONDS}s on this runner." >> "$GITHUB_STEP_SUMMARY"

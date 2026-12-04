@@ -1,59 +1,81 @@
-GearPass - Bezpieczna wypożyczalnia sprzętu
+# GearPass – katalog sprzętu do wypożyczenia
 
-GearPass to aplikacja chmurowa do rezerwacji i wypożyczania sprzętu (takiego jak aparaty, zestawy VR, konsole i mikrofony) w ramach jednej organizacji.Projekt umożliwia przeglądanie katalogu i dostępności, zarządzanie sprzętem i rezerwacjami oraz obsługę wydań i zwrotów z dokumentacją fotograficzną stanu urządzeń. Obejmuje logowanie, role użytkownika i opiekuna, kontrolę dostępu do danych, jednorazowe kody QR do potwierdzania odbioru oraz historię operacji.
+[![GearPass CI](https://github.com/Krzysiek761/GearPass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Krzysiek761/GearPass/actions/workflows/ci.yml) · [Otwórz GearPass w Azure](https://gearpass-projekt-sc.swedencentral.cloudapp.azure.com/) · [Wydanie v1.0.0-rc1](https://github.com/Krzysiek761/GearPass/releases/tag/v1.0.0-rc1)
 
-Zespół "Grupa Specjalna"
+Pracownik może sprawdzić, jaki sprzęt jest dostępny w organizacji. Opiekun sprzętu dodaje pozycje przez formularz, a przez API może także zmienić ich opis, status lub usunąć wpis. W środowisku z PostgreSQL katalog zachowuje zmiany po odświeżeniu strony. Do zapisu potrzebny jest klucz opiekuna.
 
-(Podział ról)
+## Zespół i technologie
 
-Rola Imię i Nazwisko Numer studenta
+| Autor | Rola w zespole „Grupa Specjalna” |
+| --- | --- |
+| Adam Pajer (96736) | Project Manager – koordynacja prac zespołu i zakresu projektu |
+| Krzysztof Wojtkowiak (94750) | Frontend, backend, administracja PostgreSQL i DevOps – katalog, API, wdrożenie i CI/CD |
 
-PM (Project Manager) Adam Pajer 96736
+**Frontend:** React, TypeScript i Vite. **Backend:** Python 3.12, FastAPI, Pydantic i Uvicorn. **Dane:** PostgreSQL i psycopg2. **Chmura i dostarczanie:** Microsoft Azure, Caddy, GitHub Actions. Gałąź `main` zasila pokazowy App Service. Wydanie `v1.0.0-rc1` obejmuje również monitoring i poprawki katalogu z bloków 10–12.
 
-DevOps Krzysztof Wojtkowiak 94750
+## Architektura wdrożenia w Azure
 
-Frontend Developer Krzysztof Wojtkowiak 94750
+Wdrożenie z trwałym katalogiem wykorzystuje trzy maszyny w regionie Sweden Central. Publiczny adres IP ma maszyna Web. Caddy kończy połączenie TLS, udostępnia pliki aplikacji React i przekazuje żądania API do prywatnego backendu. Każda podsieć ma własną grupę zabezpieczeń sieciowych (NSG).
 
-Backend Developer Krzysztof Wojtkowiak 94750 
+```mermaid
+flowchart TB
+    client["Przeglądarka"]
+    subgraph vnet["Azure Sweden Central · vnet-gearpass"]
+        web["snet-web · Caddy i React"]
+        app["snet-app · FastAPI"]
+        data[("snet-data · PostgreSQL")]
+        web -->|HTTP 8000| app
+        app -->|TCP 5432| data
+    end
+    client -->|HTTPS 443| web
+    web -.->|Azure Monitor Agent| logs["Log Analytics"]
+    logs -.-> book["Azure Workbook"]
+```
 
-DBA (Database Admin)Krzysztof Wojtkowiak 94750
+Port 80 służy do przekierowania na HTTPS. Na maszynie Web kolektor odbiera przez TCP 5514 telemetrię z maszyn App i Data. Azure Monitor Agent wysyła dane do Log Analytics. Workbook prezentuje m.in. obciążenie CPU i RAM, czasy obsługi żądań i kody HTTP. [Reguły sieci](config/azure/hardening-network.bicep) i [konfiguracja monitoringu wersji RC1](https://github.com/Krzysiek761/GearPass/tree/v1.0.0-rc1/config/azure/monitoring).
 
-## Architektura
+Osobny [pokazowy App Service F1](https://gearpass-blok08-bcetfjepebbef8hq.swedencentral-01.azurewebsites.net/) udostępnia frontend i API pod jedną domeną, na danych demonstracyjnych. GitHub Actions publikuje tam zweryfikowany pakiet z `main`. Wdrożenie na trzech maszynach ma odrębny cykl publikacji.
 
-[Publiczny GearPass](https://gearpass-projekt-sc.swedencentral.cloudapp.azure.com/) działa w Azure Sweden Central. W `vnet-gearpass` każda warstwa ma własną podsieć i NSG. Caddy na `vm-gearpass-web` obsługuje React, TLS oraz przekierowanie HTTP. Zapytania `/api/*` trafiają do FastAPI na `vm-gearpass-app`, a stan katalogu jest przechowywany w PostgreSQL na `vm-gearpass-data`.
+## REST API
 
-Publiczny adres IP ma warstwa Web. Backend i PostgreSQL używają prywatnych adresów. PostgreSQL dodatkowo ogranicza logowanie do konta aplikacji i prywatnego adresu backendu. Operacje zapisu katalogu wymagają nagłówka `X-GearPass-Key`.
+| Metoda | Ścieżka | Dane wejściowe | Dostęp z PostgreSQL | Wynik | Błędy HTTP |
+|---|---|---|---|---|---|
+| GET | `/health` (tylko RC) | — | Publiczny | **200** – API i baza gotowe | 503 |
+| GET | `/api/health` | — | Publiczny | **200** – stan API i identyfikator kompilacji | 503 |
+| GET | `/api/equipment` | — | Publiczny | **200** – lista sprzętu | 503 |
+| POST | `/api/equipment` | Obiekt sprzętu (JSON) | Klucz zapisu | **201** – utworzony wpis w `data` | 400, 403, 422, 503 |
+| PUT | `/api/equipment/{item_id}` | ID i obiekt sprzętu (JSON) | Klucz zapisu | **200** – ID i zmieniony wpis w `updated_data` | 403, 404, 422, 503 |
+| DELETE | `/api/equipment/{item_id}` | ID w ścieżce | Klucz zapisu | **200** – potwierdzenie usunięcia | 403, 404, 422, 503 |
 
-[Demo na App Service F1](https://gearpass-blok08-bcetfjepebbef8hq.swedencentral-01.azurewebsites.net/) działa niezależnie na danych demonstracyjnych. GitHub Actions wdraża tam zmiany z `main`. Wersja na maszynach w VNet jest wdrażana osobno.
+**Parametry.** `item_id` jest liczbą całkowitą. POST i PUT przyjmują `Content-Type: application/json`, np. `{"name":"Kamera Sony","category":"Foto"}`. Pola tekstowe `name` i `category` są wymagane. Pominięcie `status` ustawia `Dostępny`, również przy PUT.
 
-![Szkic koncepcyjny architektury](docs/obraz.png)
+**Różnice wersji.** Na `main` nazwa musi mieć co najmniej 2 znaki. Model przyjmuje kategorię i status jako tekst bez limitu długości. W [v1.0.0-rc1](https://github.com/Krzysiek761/GearPass/releases/tag/v1.0.0-rc1) API usuwa początkowe i końcowe białe znaki, po czym dopuszcza 2–120 znaków dla `name` i 1–80 dla `category` i `status`.
 
-## Reguły sieciowe (blok 09)
+**Autoryzacja i błędy.** Przy włączonym PostgreSQL klient przesyła klucz w nagłówku `X-GearPass-Key` dla POST, PUT i DELETE. **403** oznacza brak lub błędny klucz, **404** – nieznane ID, **422** – nieprawidłowe dane lub format ID, a **503** – niedostępność bazy. POST zwraca **400** dla zarezerwowanej nazwy testowej `error`.
 
-[Szablon sieci w Azure](config/azure/hardening-network.bicep) definiuje `vnet-gearpass` oraz NSG przypisane do trzech podsieci. Reguły w tabeli obowiązują na podsieciach działającego wdrożenia.
+**Tryb demonstracyjny.** Po uruchomieniu bez `GEARPASS_DB_DSN` API katalogu zwraca przykładowy wpis. Żądania zapisu nie wymagają klucza i nie utrwalają zmian. W tym trybie `/api/health` zwraca 200, a sonda `/health` w RC zwraca 503 z `database: NOT_CONFIGURED`.
 
-| Warstwa / podsieć | Kierunek | Źródło → cel | TCP | Decyzja |
-| --- | --- | --- | --- | --- |
-| Web · `snet-web` | Inbound | Internet → Web | 80, 443 | Zezwól |
-| Web · `snet-web` | Outbound | Web → App | 8000 | Zezwól |
-| Web · `snet-web` | Outbound | Web → Internet | 443 | Zezwól na odnowienie TLS |
-| App · `snet-app` | Inbound | Web → App | 8000 | Zezwól |
-| App · `snet-app` | Inbound | Internet → App | 22, 3389 | Blokuj |
-| App · `snet-app` | Outbound | App → Data | 5432 | Zezwól |
-| Data · `snet-data` | Inbound | App → Data | 5432 | Zezwól |
-| Data · `snet-data` | Inbound | Internet → Data | 3306, 5432 | Blokuj |
-| Web, App i Data | Inbound / Outbound | Pozostały ruch inicjowany | Wszystkie | Blokuj |
+## Szybki start lokalny
 
-Tag `Internet` oznacza ruch z publicznego Internetu. Priorytety zezwoleń i blokad szczegółowych to 100 i 110. Reguły blokujące pozostały ruch mają priorytet 4096 i wyprzedzają domyślne reguły NSG. NSG są stanowe, więc odpowiedzi na dozwolone połączenia nie wymagają osobnych reguł.
+Wymagania dla macOS i Linux obejmują Git, Bash, Python 3.12 z `venv` oraz Node.js 24 z npm. Przy pierwszym uruchomieniu instalator pobiera zależności z internetu.
 
-Caddy pobiera i odnawia certyfikat publicznej domeny. Połączenie HTTP przekierowuje na HTTPS z zachowaniem ścieżki i parametrów. Na maszynach nie ma publicznego SSH ani RDP. Weryfikacja Azure Network Watcher potwierdziła zezwolenia Web → App i App → Data oraz blokady z Internetu.
+```bash
+git clone https://github.com/Krzysiek761/GearPass.git
+cd GearPass
+cp .env.example .env
+bash scripts/start-local.sh
+```
 
-## Dokumentacja API
-| Metoda | Endpoint | Opis |
-| :--- | :--- | :--- |
-| GET | `/api/equipment` | Pobranie pełnej listy zasobów |
-| POST | `/api/equipment` | Utworzenie nowego zasobu z walidacją |
+Otwórz [lokalny katalog](http://127.0.0.1:8000/) lub [Swagger UI](http://127.0.0.1:8000/docs). W drugim terminalu polecenie `curl -fsS http://127.0.0.1:8000/api/health` powinno zwrócić `{"status":"ok","commit":"local"}`. [Skrypt startowy](scripts/start-local.sh) tworzy środowisko `.venv`, instaluje zależności, kompiluje frontend, wczytuje `.env` i uruchamia FastAPI. Zatrzymaj go przez Ctrl+C.
 
-## Instrukcja Uruchomienia Lokalnego
-**Backend:** `cd backend` -> `uvicorn main:app --reload`
-**Frontend:** `cd frontend` -> `npm install` -> `npm run dev`
+**Live URL:** [katalog z PostgreSQL w Azure](https://gearpass-projekt-sc.swedencentral.cloudapp.azure.com/) · [stan API](https://gearpass-projekt-sc.swedencentral.cloudapp.azure.com/api/health) · [demo na App Service F1](https://gearpass-blok08-bcetfjepebbef8hq.swedencentral-01.azurewebsites.net/).
+
+### Konfiguracja zapisu
+
+Przy pustych wartościach w [`.env.example`](.env.example) interfejs wyświetla dane przykładowe. Aby włączyć trwały zapis, przygotuj bazę PostgreSQL z tabelą `equipment` według [schematu](https://github.com/Krzysiek761/GearPass/blob/v1.0.0-rc1/tests/integration/schema.sql). W lokalnym `.env` ustaw `GEARPASS_DB_DSN` i własny losowy `GEARPASS_WRITE_KEY`. Uruchom skrypt ponownie. Pole `storage` o wartości `postgresql` w `/api/health` potwierdza połączenie. Klucz podajesz w formularzu lub nagłówku `X-GearPass-Key`.
+
+## CI/CD i utrzymanie
+
+[GearPass CI](.github/workflows/ci.yml) uruchamia Gitleaks, audyt zależności, lint i kompilację frontendu oraz testy backendu. Następnie [workflow wdrożeniowy](.github/workflows/deploy.yml) uruchamia spakowaną aplikację i sprawdza ją przez HTTP. Po scaleniu do `main` publikuje paczkę na App Service i weryfikuje identyfikator wdrożonego commitu. [Test szybkiego startu](.github/workflows/quick-start.yml) uruchamia instrukcję z README na czystym środowisku dla zmian w pull requestach.
+
+[Reguły sieciowe](https://github.com/Krzysiek761/GearPass/blob/v1.0.0-rc1/README.md#reguły-sieciowe-blok-09) · [Monitoring i FinOps](https://github.com/Krzysiek761/GearPass/tree/v1.0.0-rc1/config/azure/monitoring) · [Testy integracyjne i E2E](https://github.com/Krzysiek761/GearPass/tree/v1.0.0-rc1/tests/integration) · [Zasady wydania RC1](https://github.com/Krzysiek761/GearPass/blob/v1.0.0-rc1/docs/release-1.0.0.md).
