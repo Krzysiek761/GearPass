@@ -1,0 +1,50 @@
+name: Blok 14 • dowody próby generalnej
+on:
+  push:
+    branches: [blok13-dowody]
+    paths: ['.github/workflows/blok14-dowody.yml','.github/blok14/capture.py']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  before:
+    name: Przed zmianą oraz produkcyjna baza
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare real Chromium with address bar
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -yqq install xdotool xvfb >/dev/null
+          python -m pip install -q playwright==1.58.0 Pillow
+          python -m playwright install chromium >/dev/null
+      - name: Verify the old revision and capture both live Azure sites
+        run: xvfb-run -a -s '-screen 0 1280x800x24' python -u .github/blok14/capture.py before
+  after:
+    name: Po wdrożeniu oraz potwierdzenie CD
+    needs: before
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare real Chromium with address bar
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -yqq install xdotool xvfb >/dev/null
+          python -m pip install -q playwright==1.58.0 Pillow
+          python -m playwright install chromium >/dev/null
+      - name: Verify the new Azure revision and the successful main deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: xvfb-run -a -s '-screen 0 1280x800x24' python -u .github/blok14/capture.py after
