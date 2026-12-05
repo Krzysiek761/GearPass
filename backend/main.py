@@ -1,4 +1,8 @@
 import json
+import logging
+import sys
+import time
+from datetime import datetime, timezone
 import os
 import secrets
 from contextlib import closing
@@ -7,11 +11,44 @@ from pathlib import Path
 import psycopg2
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from psycopg2.extras import RealDictCursor
 
+from accounts import router as auth_router
+from loans import active_loans, delete_catalog_equipment, router as loans_router, update_catalog_equipment
 from models import Equipment
 
 app = FastAPI(title="GearPass API")
+app.include_router(auth_router)
+app.include_router(loans_router)
+request_logger = logging.getLogger("gearpass.requests")
+if not request_logger.handlers:
+    request_logger.addHandler(logging.StreamHandler(sys.stdout))
+request_logger.setLevel(logging.INFO)
+request_logger.propagate = False
+
+
+@app.middleware("http")
+async def record_http_request(request, call_next):
+    started = time.perf_counter()
+    status_code = 500
+    try:
+        response = await call_next(request)
+        status_code = response.status_code
+        if request.url.path.startswith(("/api/auth/", "/api/loans")):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+    finally:
+        route = request.scope.get("route")
+        request_logger.info(json.dumps({
+            "event": "http_request",
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "method": request.method,
+            "route": getattr(route, "path", "unmatched"),
+            "status_code": status_code,
+            "duration_ms": round((time.perf_counter() - started) * 1000, 3),
+        }))
+
 RELEASE_VERSION = Path(__file__).with_name("version.json")
 DATABASE_DSN = os.environ.get("GEARPASS_DB_DSN")
 WRITE_KEY = os.environ.get("GEARPASS_WRITE_KEY")
@@ -24,6 +61,7 @@ def query(statement, parameters=(), *, many=False):
     try:
         with closing(psycopg2.connect(DATABASE_DSN, connect_timeout=3)) as connection:
             with connection, connection.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute("SET LOCAL statement_timeout = 3000")
                 cursor.execute(statement, parameters)
                 return cursor.fetchall() if many else cursor.fetchone()
     except psycopg2.Error as exc:
@@ -33,6 +71,28 @@ def query(statement, parameters=(), *, many=False):
 def require_writer(key):
     if not key or not secrets.compare_digest(key.encode("utf-8"), WRITE_KEY.encode("utf-8")):
         raise HTTPException(status_code=403, detail="Wymagany prawidłowy klucz zapisu")
+
+
+@app.get("/health", include_in_schema=False)
+def readiness():
+    headers = {"Cache-Control": "no-store"}
+    if not DATABASE_DSN:
+        return JSONResponse(
+            {"status": "DOWN", "database": "NOT_CONFIGURED"},
+            status_code=503,
+            headers=headers,
+        )
+    try:
+        query("SELECT 1")
+    except HTTPException as exc:
+        if exc.status_code != 503:
+            raise
+        return JSONResponse(
+            {"status": "DOWN", "database": "DOWN"},
+            status_code=503,
+            headers=headers,
+        )
+    return JSONResponse({"status": "UP", "database": "UP"}, headers=headers)
 
 
 @app.get("/api/health")
@@ -72,13 +132,7 @@ def create_equipment(item: Equipment, key: str | None = Header(None, alias="X-Ge
 def update_equipment(item_id: int, item: Equipment, key: str | None = Header(None, alias="X-GearPass-Key")):
     if DATABASE_DSN:
         require_writer(key)
-        row = query(
-            "UPDATE equipment SET name = %s, category = %s, status = %s WHERE id = %s "
-            "RETURNING id, name, category, status",
-            (item.name, item.category, item.status, item_id),
-        )
-        if row is None:
-            raise HTTPException(status_code=404, detail="Sprzęt nie istnieje")
+        row = update_catalog_equipment(item_id, item)
         return {"id": item_id, "updated_data": row}
     return {"id": item_id, "updated_data": item}
 
@@ -87,12 +141,18 @@ def update_equipment(item_id: int, item: Equipment, key: str | None = Header(Non
 def delete_equipment(item_id: int, key: str | None = Header(None, alias="X-GearPass-Key")):
     if DATABASE_DSN:
         require_writer(key)
-        row = query("DELETE FROM equipment WHERE id = %s RETURNING id", (item_id,))
-        if row is None:
-            raise HTTPException(status_code=404, detail="Sprzęt nie istnieje")
+        delete_catalog_equipment(item_id)
     elif item_id > 100:
         raise HTTPException(status_code=404, detail="Sprzęt nie istnieje")
     return {"message": f"Usunięto sprzęt {item_id}"}
+
+
+@app.get("/api/loans/overview")
+def manager_loans(key: str | None = Header(None, alias="X-GearPass-Key")):
+    if not DATABASE_DSN:
+        raise HTTPException(status_code=503, detail="Ewidencja wypożyczeń wymaga bazy danych")
+    require_writer(key)
+    return active_loans()
 
 
 # App Service serves the bundled frontend. The private deployment serves it from its Web VM.
