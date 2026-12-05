@@ -30,7 +30,7 @@ jobs:
       - name: Package FastAPI, dependencies and the frontend
         run: |
           mkdir -p release/static
-          cp backend/main.py backend/models.py config/azure/startup.sh release/
+          cp backend/{main,models,accounts,loans}.py config/azure/startup.sh release/
           cp -a frontend/dist/. release/static/
           python -m pip install -r backend/requirements.txt \
             --target "$RUNNER_TEMP/gearpass-deps"

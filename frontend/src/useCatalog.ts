@@ -9,7 +9,7 @@ export interface Equipment {
 }
 
 export type EquipmentDraft = Omit<Equipment, 'id'>;
-export type CatalogMode = 'demo' | 'live';
+type CatalogMode = 'demo' | 'live';
 type LiveState = 'loading' | 'ready' | 'unavailable';
 type Mutation =
   | { method: 'POST'; draft: EquipmentDraft }
@@ -66,6 +66,7 @@ function applyDemo(rows: Equipment[], action: Mutation): Equipment[] {
 
 function responseError(status: number): Error {
   switch (status) {
+    case 409: return new Error('Sprzęt ma aktywne wypożyczenie. Zmiana jest możliwa po jego zwrocie.');
     case 403: return new Error('Klucz opiekuna jest nieprawidłowy.');
     case 404: return new Error('Tego sprzętu już nie ma w katalogu. Odśwież listę.');
     case 400:
@@ -89,8 +90,9 @@ async function fetchLiveCatalog(signal: AbortSignal): Promise<Equipment[]> {
   return rows;
 }
 
-export function useCatalog() {
-  const [mode, changeMode] = useState<CatalogMode>('demo');
+export function useCatalog(signedIn: boolean) {
+  const [selectedMode, changeMode] = useState<CatalogMode>('demo');
+  const mode = signedIn ? 'member' : selectedMode;
   const [key, setKey] = useState('');
   const [demo, setDemo] = useState<Equipment[] | null>(() => readDemo() ?? null);
   const [live, setLive] = useState<Equipment[] | null>(null);
@@ -196,6 +198,7 @@ export function useCatalog() {
         }
         return;
       }
+      if (mode === 'member') throw new Error('Do zarządzania sprzętem użyj panelu opiekuna.');
       if (liveState !== 'ready') throw new Error('Odśwież katalog zespołu przed zapisaniem zmian.');
       if (!key.trim()) throw new Error('Wprowadź klucz opiekuna, aby zmienić katalog zespołu.');
       activeRead.current?.abort();

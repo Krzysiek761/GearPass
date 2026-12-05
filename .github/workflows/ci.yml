@@ -74,6 +74,18 @@ jobs:
     name: Backend build and tests
     needs: [secrets, vulnerabilities]
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: gearpass_test
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: gearpass_test
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U gearpass_test -d gearpass_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
     defaults:
       run:
         working-directory: backend
@@ -90,6 +102,11 @@ jobs:
         run: python -m compileall -q .
       - name: Test FastAPI endpoints
         run: python -m unittest discover -s tests -v
+      - name: Test member loans with PostgreSQL
+        env:
+          GEARPASS_TEST_POSTGRES_DSN: host=127.0.0.1 port=${{ job.services.postgres.ports[5432] }} dbname=gearpass_test user=gearpass_test
+          PGPASSWORD: local_ci_only
+        run: python -m unittest discover -s tests/integration -v
 
   delivery:
     name: GearPass delivery

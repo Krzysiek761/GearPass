@@ -777,3 +777,47 @@
   align-items: center;
   gap: 12px;
 }
+
+.hero-actions, .foot-actions, .profile-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.hero-actions { margin-top: 20px; }
+.hero-actions .hero-cta { margin: 0; }
+a.account, a.hero-cta { text-decoration: none; }
+.hero-link, .member-link {
+  color: var(--purple);
+  font-size: 14px;
+  font-weight: 620;
+  padding: 8px 0;
+  text-underline-offset: 3px;
+  text-decoration: underline;
+}
+.foot-actions { gap: 18px; }
+.member-link { margin-top: 10px; }
+.profile-bar {
+  justify-content: space-between;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.form small { font-weight: 400; color: var(--muted); line-height: 1.4; }
+.loans-heading { margin: 20px 0 8px; font-size: 16px; }
+.loans-list { padding: 0; margin: 0; list-style: none; }
+.loans-list li {
+  border-bottom: 1px solid var(--line);
+  padding: 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.loans-list li div { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.loans-list li span { font-size: 13px; color: var(--muted); }
+.loans-list li .overdue { font-weight: 650; color: #962e33; }
+@media (max-width: 490px) {
+  .nav nav { display: none; }
+  .nav .account { margin-left: auto; }
+}
