@@ -2,7 +2,7 @@
 
 [![GearPass CI](https://github.com/Krzysiek761/GearPass/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Krzysiek761/GearPass/actions/workflows/ci.yml) · [Otwórz GearPass w Azure](https://gearpass-projekt-sc.swedencentral.cloudapp.azure.com/) · [Wydanie v1.0.0-rc1](https://github.com/Krzysiek761/GearPass/releases/tag/v1.0.0-rc1)
 
-Pracownik może sprawdzić, jaki sprzęt jest dostępny w organizacji. Opiekun sprzętu dodaje pozycje przez formularz, a przez API może także zmienić ich opis, status lub usunąć wpis. W środowisku z PostgreSQL katalog zachowuje zmiany po odświeżeniu strony. Do zapisu potrzebny jest klucz opiekuna.
+Po wejściu do GearPass możesz od razu wypożyczyć i zwrócić sprzęt. Przycisk **Dodaj sprzęt** tworzy pozycję, a pod **Szczegóły** znajdziesz edycję i usuwanie. Interaktywne demo zapisuje zmiany w tej przeglądarce. **Panel opiekuna** otwiera wspólny katalog PostgreSQL, w którym zmiany wymagają klucza opiekuna.
 
 ## Zespół i technologie
 
@@ -72,7 +72,7 @@ Otwórz [lokalny katalog](http://127.0.0.1:8000/) lub [Swagger UI](http://127.0.
 
 ### Konfiguracja zapisu
 
-Przy pustych wartościach w [`.env.example`](.env.example) interfejs wyświetla dane przykładowe. Aby włączyć trwały zapis, przygotuj bazę PostgreSQL z tabelą `equipment` według [schematu](https://github.com/Krzysiek761/GearPass/blob/v1.0.0-rc1/tests/integration/schema.sql). W lokalnym `.env` ustaw `GEARPASS_DB_DSN` i własny losowy `GEARPASS_WRITE_KEY`. Uruchom skrypt ponownie. Pole `storage` o wartości `postgresql` w `/api/health` potwierdza połączenie. Klucz podajesz w formularzu lub nagłówku `X-GearPass-Key`.
+Przy pustych wartościach w [`.env.example`](.env.example) interfejs wyświetla dane przykładowe. Aby włączyć trwały zapis, przygotuj bazę PostgreSQL z tabelą `equipment` według [schematu](https://github.com/Krzysiek761/GearPass/blob/v1.0.0-rc1/tests/integration/schema.sql). W lokalnym `.env` ustaw `GEARPASS_DB_DSN` i własny losowy `GEARPASS_WRITE_KEY`. Uruchom skrypt ponownie. Pole `storage` o wartości `postgresql` w `/api/health` potwierdza połączenie. Klucz podajesz w panelu opiekuna lub nagłówku `X-GearPass-Key`.
 
 ## CI/CD i utrzymanie
 
